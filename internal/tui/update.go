@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/euphoricair7/zenkitty/internal/copy"
+	"github.com/euphoricair7/zenkitty/internal/kitty"
 	"github.com/euphoricair7/zenkitty/internal/timer"
 )
 
@@ -28,6 +29,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case animTickMsg:
 		m.frame++
+		if m.falling {
+			m.fallTick++
+			if m.fallTick >= kitty.FallTicks {
+				m.falling = false
+				m.line = m.picker.Line(kitty.Done, m.world)
+			}
+		}
 		return m, tickAnim()
 
 	case tea.KeyMsg:
@@ -48,6 +56,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenDuration:
 		return m.handleDuration(msg, now)
+	case screenWorld:
+		return m.handleWorld(msg)
 	case screenConfirm:
 		return m.handleConfirm(msg)
 	case screenHelp:
@@ -73,6 +83,10 @@ func (m *Model) handleSit(msg tea.KeyMsg, now time.Time) (tea.Model, tea.Cmd) {
 		m.screen = screenDuration
 		m.durInput = ""
 		m.durCursor = durStretch
+		return m, nil
+	case "e":
+		m.screen = screenWorld
+		m.worldCursor = m.world
 		return m, nil
 	case "n":
 		if m.session.Sitting() {
@@ -113,6 +127,13 @@ func (m *Model) handleSit(msg tea.KeyMsg, now time.Time) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleDone(msg tea.KeyMsg, now time.Time) (tea.Model, tea.Cmd) {
+	if m.falling {
+		if msg.String() == "q" {
+			m.farewell = copy.Leave()
+			return m, tea.Quit
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "q":
 		m.farewell = copy.Leave()
@@ -123,18 +144,22 @@ func (m *Model) handleDone(msg tea.KeyMsg, now time.Time) (tea.Model, tea.Cmd) {
 	case "enter", "s":
 		if m.listCursor == 0 {
 			m.session.StayLonger(now)
+			m.falling = false
 			m.refreshCopy(true)
 		} else {
 			m.session.Stop()
+			m.falling = false
 			m.refreshCopy(true)
 		}
 		return m, nil
 	case "n":
 		m.session.Stop()
+		m.falling = false
 		m.refreshCopy(true)
 		return m, nil
 	case " ":
 		m.session.StayLonger(now)
+		m.falling = false
 		m.refreshCopy(true)
 		return m, nil
 	}
@@ -217,6 +242,37 @@ func (m *Model) applyDuration(now time.Time) {
 	}
 }
 
+func (m *Model) handleWorld(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	worlds := kitty.AllWorlds()
+	last := kitty.World(len(worlds) - 1)
+	switch msg.String() {
+	case "esc":
+		m.screen = screenSit
+		return m, nil
+	case "q":
+		m.farewell = copy.Leave()
+		return m, tea.Quit
+	case "up", "k":
+		if m.worldCursor > 0 {
+			m.worldCursor--
+		}
+		return m, nil
+	case "down", "j":
+		if m.worldCursor < last {
+			m.worldCursor++
+		}
+		return m, nil
+	case "enter":
+		m.world = m.worldCursor
+		m.screen = screenSit
+		if !m.falling {
+			m.line = m.picker.Line(m.mood, m.world)
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
 func (m *Model) handleConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
@@ -231,6 +287,7 @@ func (m *Model) handleConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if m.listCursor == 1 {
 			m.session.Stop()
+			m.falling = false
 			m.refreshCopy(true)
 		}
 		m.screen = screenSit

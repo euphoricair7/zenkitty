@@ -17,6 +17,7 @@ const (
 	screenDuration
 	screenConfirm
 	screenHelp
+	screenWorld
 )
 
 type clockTickMsg time.Time
@@ -39,19 +40,23 @@ var durationMins = map[durationChoice]time.Duration{
 }
 
 type Model struct {
-	width      int
-	height     int
-	session    *timer.Session
-	screen     screen
-	frame      int
-	line       string
-	mood       kitty.Mood
-	picker     *copy.Picker
-	farewell   string
-	durCursor  durationChoice
-	durInput   string
-	listCursor int
-	murmur     int
+	width       int
+	height      int
+	session     *timer.Session
+	screen      screen
+	frame       int
+	line        string
+	mood        kitty.Mood
+	world       kitty.World
+	worldCursor kitty.World
+	picker      *copy.Picker
+	farewell    string
+	durCursor   durationChoice
+	durInput    string
+	listCursor  int
+	murmur      int
+	falling     bool
+	fallTick    int
 }
 
 func New() *Model {
@@ -60,8 +65,9 @@ func New() *Model {
 	return &Model{
 		session:  s,
 		picker:   p,
-		line:     p.Line(kitty.Idle),
+		line:     p.Line(kitty.Idle, kitty.Meadow),
 		mood:     kitty.Idle,
+		world:    kitty.Meadow,
 		farewell: copy.Leave(),
 	}
 }
@@ -94,17 +100,25 @@ func (m *Model) refreshCopy(force bool) {
 	if force || mood != m.mood {
 		if mood == kitty.Done && m.mood != kitty.Done {
 			m.listCursor = 0
+			m.falling = true
+			m.fallTick = 0
+			m.line = copy.Falling()
 		}
 		m.mood = mood
-		m.line = m.picker.Line(mood)
+		if !m.falling {
+			m.line = m.picker.Line(mood, m.world)
+		}
 		m.murmur = 0
+		return
+	}
+	if m.falling {
 		return
 	}
 	if mood == kitty.Present {
 		m.murmur++
 		if m.murmur >= 16 {
 			m.murmur = 0
-			m.line = m.picker.Line(mood)
+			m.line = m.picker.Line(mood, m.world)
 		}
 	}
 }

@@ -15,14 +15,15 @@ func (m *Model) View() string {
 		return ""
 	}
 
-	scene := kitty.Compose(m.mood, m.frame)
+	p := m.pal()
+	scene := m.scene()
 	cat := join(
-		sparkStyle().Render(scene.Sky),
-		kittyStyle().Render(scene.Cat),
-		grassStyle().Render(scene.Ground),
+		p.sparkStyle().Render(scene.Sky),
+		p.kittyStyle().Render(scene.Cat),
+		p.grassStyle().Render(scene.Ground),
 	)
 	body := m.body(cat)
-	footer := footerStyle().Render(m.footer())
+	footer := p.footerStyle().Render(m.footer())
 
 	contentH := m.height - 1
 	if contentH < 1 {
@@ -35,18 +36,27 @@ func (m *Model) View() string {
 		lipgloss.Center,
 		lipgloss.Center,
 		body,
-		lipgloss.WithWhitespaceBackground(bg),
+		lipgloss.WithWhitespaceBackground(p.bg),
 	)
-	foot := lipgloss.PlaceHorizontal(m.width, lipgloss.Center, footer, lipgloss.WithWhitespaceBackground(bg))
+	foot := lipgloss.PlaceHorizontal(m.width, lipgloss.Center, footer, lipgloss.WithWhitespaceBackground(p.bg))
 
 	out := lipgloss.JoinVertical(lipgloss.Left, placed, foot)
-	return screenStyle().Width(m.width).Height(m.height).Render(out)
+	return p.screenStyle().Width(m.width).Height(m.height).Render(out)
+}
+
+func (m *Model) scene() kitty.Scene {
+	if m.falling {
+		return kitty.ComposeFalling(m.world, m.fallTick)
+	}
+	return kitty.Compose(m.mood, m.world, m.frame)
 }
 
 func (m *Model) body(cat string) string {
 	switch m.screen {
 	case screenDuration:
 		return join(cat, m.durationView())
+	case screenWorld:
+		return join(cat, m.worldView())
 	case screenConfirm:
 		return join(cat, m.confirmView())
 	case screenHelp:
@@ -61,12 +71,13 @@ func join(parts ...string) string {
 }
 
 func (m *Model) sitView() string {
-	clock := timeStyle().Render(m.clock())
+	p := m.pal()
+	clock := p.timeStyle().Render(m.clock())
 	line := m.line
 	if strings.TrimSpace(line) == "" {
 		line = " "
 	}
-	words := copyStyle().Render(line)
+	words := p.copyStyle().Render(line)
 
 	bits := []string{""}
 	if m.session.Phase() != timer.Idle || m.session.HasDuration() {
@@ -74,10 +85,12 @@ func (m *Model) sitView() string {
 	}
 	bits = append(bits, words)
 
-	if m.session.Phase() == timer.Done {
+	if m.session.Phase() == timer.Done && !m.falling {
 		bits = append(bits, "", m.doneChoices())
-	} else if trail := m.trail(); trail != "" {
-		bits = append(bits, "", dimStyle().Render(trail))
+	} else if !m.falling {
+		if trail := m.trail(); trail != "" {
+			bits = append(bits, "", p.dimStyle().Render(trail))
+		}
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Center, bits...)
@@ -126,22 +139,24 @@ func (m *Model) trail() string {
 }
 
 func (m *Model) doneChoices() string {
+	p := m.pal()
 	stay := "stay a little longer?"
 	done := "all done"
 	if m.listCursor == 0 {
-		stay = selectStyle().Render("› " + stay)
-		done = mutedStyle().Render(done)
+		stay = p.selectStyle().Render("› " + stay)
+		done = p.mutedStyle().Render(done)
 	} else {
-		stay = mutedStyle().Render(stay)
-		done = selectStyle().Render("› " + done)
+		stay = p.mutedStyle().Render(stay)
+		done = p.selectStyle().Render("› " + done)
 	}
-	return stay + mutedStyle().Render("   ·   ") + done
+	return stay + p.mutedStyle().Render("   ·   ") + done
 }
 
 func (m *Model) durationView() string {
-	title := copyStyle().Render("how long do you want to sit?")
+	p := m.pal()
+	title := p.copyStyle().Render("how long do you want to sit?")
 	if m.session.Sitting() {
-		title = copyStyle().Render("change the until?")
+		title = p.copyStyle().Render("change the until?")
 	}
 
 	opts := []string{
@@ -153,18 +168,18 @@ func (m *Model) durationView() string {
 	var rows []string
 	for i, opt := range opts {
 		if durationChoice(i) == m.durCursor && m.durInput == "" {
-			rows = append(rows, selectStyle().Render("› "+opt))
+			rows = append(rows, p.selectStyle().Render("› "+opt))
 		} else {
-			rows = append(rows, mutedStyle().Render("  "+opt))
+			rows = append(rows, p.mutedStyle().Render("  "+opt))
 		}
 	}
 
 	typed := "or type minutes"
 	if m.durInput != "" {
 		typed = fmt.Sprintf("%s min", m.durInput)
-		typed = selectStyle().Render(typed)
+		typed = p.selectStyle().Render(typed)
 	} else {
-		typed = dimStyle().Render(typed)
+		typed = p.dimStyle().Render(typed)
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Center, append([]string{
@@ -174,34 +189,51 @@ func (m *Model) durationView() string {
 	}, append(rows, "", typed)...)...)
 }
 
+func (m *Model) worldView() string {
+	p := m.pal()
+	title := p.copyStyle().Render("where should we sit?")
+	var rows []string
+	for _, w := range kitty.AllWorlds() {
+		if w == m.worldCursor {
+			rows = append(rows, p.selectStyle().Render("› "+w.Label()))
+		} else {
+			rows = append(rows, p.mutedStyle().Render("  "+w.Label()))
+		}
+	}
+	return lipgloss.JoinVertical(lipgloss.Center, append([]string{"", title, ""}, rows...)...)
+}
+
 func (m *Model) confirmView() string {
-	title := copyStyle().Render("leave this one?")
+	p := m.pal()
+	title := p.copyStyle().Render("leave this one?")
 	stay := "stay a little more"
 	over := "start over"
 	if m.listCursor == 0 {
-		stay = selectStyle().Render("› " + stay)
-		over = mutedStyle().Render("  " + over)
+		stay = p.selectStyle().Render("› " + stay)
+		over = p.mutedStyle().Render("  " + over)
 	} else {
-		stay = mutedStyle().Render("  " + stay)
-		over = selectStyle().Render("› " + over)
+		stay = p.mutedStyle().Render("  " + stay)
+		over = p.selectStyle().Render("› " + over)
 	}
 	return lipgloss.JoinVertical(lipgloss.Center, "", title, "", stay, over)
 }
 
 func (m *Model) helpView() string {
+	p := m.pal()
 	rows := []string{
 		"space   pause, or come back",
 		"enter   start sitting",
 		"n       new sit",
 		"d       how long",
+		"e       a place to sit",
 		"+ -     a little more, a little less",
 		"?       this note",
 		"q       bye",
 	}
 	out := make([]string, 0, len(rows)+1)
-	out = append(out, "", copyStyle().Render("a little note"))
+	out = append(out, "", p.copyStyle().Render("a little note"))
 	for _, r := range rows {
-		out = append(out, mutedStyle().Render(r))
+		out = append(out, p.mutedStyle().Render(r))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, out...)
 }
@@ -210,16 +242,21 @@ func (m *Model) footer() string {
 	switch m.screen {
 	case screenDuration:
 		return "enter sit  ·  esc back"
+	case screenWorld:
+		return "enter stay  ·  esc back"
 	case screenConfirm:
 		return "enter  ·  esc stay"
 	case screenHelp:
 		return "esc back"
 	}
+	if m.falling {
+		return "the sky  ·  q bye"
+	}
 	if m.session.Phase() == timer.Done {
 		return "enter stay  ·  n all done  ·  q bye"
 	}
 	if m.session.Sitting() {
-		return "space pause  ·  n new  ·  d duration  ·  q home"
+		return "space pause  ·  n new  ·  e place  ·  q home"
 	}
-	return "enter sit  ·  d duration  ·  ? note  ·  q bye"
+	return "enter sit  ·  d duration  ·  e place  ·  q bye"
 }
