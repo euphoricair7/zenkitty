@@ -13,21 +13,52 @@ type dot struct {
 	ch   rune
 }
 
-func Compose(mood Mood, tick int) Scene {
-	cat := Frame(mood, tick)
+func Compose(mood Mood, world World, tick int) Scene {
+	cat := Costume(Frame(mood, tick), world)
 	w := lineWidth(cat)
 	if w < 18 {
 		w = 18
 		cat = padBlock(cat, w)
 	}
 	return Scene{
-		Sky:    paint(w, 2, skyDots(mood, tick, w)),
+		Sky:    paint(w, 2, skyDots(mood, world, tick, w)),
 		Cat:    cat,
-		Ground: ground(mood, tick, w),
+		Ground: ground(mood, world, tick, w),
 	}
 }
 
-func skyDots(mood Mood, tick, w int) []dot {
+func ComposeFalling(world World, tick int) Scene {
+	cat := Costume(Frame(Done, tick), world)
+	w := lineWidth(cat)
+	if w < 22 {
+		w = 22
+		cat = padBlock(cat, w)
+	}
+	cat = cat + "\n" + centerArt("( ~~~~ )", w)
+	skyH := 6
+	return Scene{
+		Sky:    paint(w, skyH, fallingClouds(tick, w, skyH)),
+		Cat:    cat,
+		Ground: fallingGround(tick, w),
+	}
+}
+
+func skyDots(mood Mood, world World, tick, w int) []dot {
+	switch world {
+	case Garden:
+		return gardenSky(mood, tick, w)
+	case Beach:
+		return beachSky(mood, tick, w)
+	case Space:
+		return spaceSky(mood, tick, w)
+	case Forest:
+		return forestSky(mood, tick, w)
+	default:
+		return meadowSky(mood, tick, w)
+	}
+}
+
+func meadowSky(mood Mood, tick, w int) []dot {
 	var dots []dot
 	switch mood {
 	case Napping:
@@ -52,10 +83,174 @@ func skyDots(mood Mood, tick, w int) []dot {
 	return dots
 }
 
-func ground(mood Mood, tick, w int) string {
-	soot := paint(w, 1, sootDots(mood, tick, w))
-	grass := sway(tick, w)
-	return soot + "\n" + grass
+func gardenSky(mood Mood, tick, w int) []dot {
+	dots := []dot{
+		{x: mod(tick+3, w), y: 0, ch: '*'},
+		{x: mod(tick*2+8, w), y: 1, ch: '.'},
+	}
+	if mood != Napping && (tick+1)%5 != 0 {
+		dots = append(dots, dot{x: mod(w/3+tick, w), y: tick % 2, ch: '*'})
+	}
+	if mood == Napping {
+		dots = append(dots, risingZ(tick, w)...)
+	}
+	return dots
+}
+
+func beachSky(mood Mood, tick, w int) []dot {
+	dots := []dot{
+		{x: mod(tick/2, w), y: 0, ch: '\''},
+		{x: mod(tick+5, w), y: 1, ch: '.'},
+	}
+	if mood == Napping {
+		dots = append(dots, risingZ(tick, w)...)
+	}
+	if mood == Done {
+		dots = append(dots, sparkle(tick, w)...)
+	}
+	return dots
+}
+
+func spaceSky(mood Mood, tick, w int) []dot {
+	dots := []dot{
+		{x: mod(tick*3, w), y: 0, ch: '*'},
+		{x: mod(tick+7, w), y: 1, ch: '.'},
+		{x: mod(w/2+tick*2, w), y: 0, ch: '+'},
+		{x: mod(w/4+tick, w), y: 1, ch: '*'},
+	}
+	if (tick+2)%4 == 0 {
+		dots = append(dots, dot{x: mod(3+tick*5, w), y: 0, ch: '.'})
+	}
+	if mood == Napping {
+		dots = append(dots, risingZ(tick, w)...)
+	}
+	return dots
+}
+
+func forestSky(mood Mood, tick, w int) []dot {
+	dots := []dot{
+		{x: mod(tick/3, w), y: 0, ch: '\''},
+		{x: mod(tick/3+w/2, w), y: 1, ch: '\''},
+	}
+	if mood == Idle && tick%20 < 6 {
+		dots = append(dots, driftingLeaf(tick, w))
+	}
+	if mood == Napping {
+		dots = append(dots, risingZ(tick, w)...)
+	}
+	return dots
+}
+
+func ground(mood Mood, world World, tick, w int) string {
+	switch world {
+	case Garden:
+		return paint(w, 1, flowerDots(mood, tick, w)) + "\n" + bloom(tick, w)
+	case Beach:
+		return paint(w, 1, bubbleDots(mood, tick, w)) + "\n" + waves(tick, w)
+	case Space:
+		return paint(w, 1, sootDots(mood, tick, w)) + "\n" + starField(tick, w)
+	case Forest:
+		return paint(w, 1, mistDots(mood, tick, w)) + "\n" + bamboo(tick, w)
+	default:
+		soot := paint(w, 1, sootDots(mood, tick, w))
+		return soot + "\n" + sway(tick, w)
+	}
+}
+
+func flowerDots(mood Mood, tick, w int) []dot {
+	if mood == Done {
+		return nil
+	}
+	return []dot{
+		{x: mod(2+tick, w), y: 0, ch: '*'},
+		{x: mod(w/2+tick/2, w), y: 0, ch: '.'},
+		{x: mod(w-3-tick, w), y: 0, ch: '*'},
+	}
+}
+
+func bubbleDots(mood Mood, tick, w int) []dot {
+	if mood == Done {
+		return nil
+	}
+	return []dot{
+		{x: mod(1+tick, w), y: 0, ch: 'o'},
+		{x: mod(w-5-tick/2, w), y: 0, ch: '.'},
+	}
+}
+
+func mistDots(mood Mood, tick, w int) []dot {
+	if mood == Done {
+		return nil
+	}
+	return []dot{
+		{x: mod(tick/2, w), y: 0, ch: '\''},
+		{x: mod(tick/2+w/3, w), y: 0, ch: '.'},
+	}
+}
+
+func bloom(tick, w int) string {
+	waves := []string{
+		"* ,  *   , *  ,",
+		" , *   * ,  * ,",
+		"*  , * ,   *  ,",
+		" ,  * , *  , *",
+	}
+	return tile(waves[tick%len(waves)], w)
+}
+
+func waves(tick, w int) string {
+	src := []string{
+		"~  ~~   ~  ~~  ~",
+		" ~~  ~ ~~   ~ ~",
+		"~ ~~  ~  ~~   ~",
+		"  ~ ~~  ~  ~~ ~",
+	}
+	return tile(src[tick%len(src)], w)
+}
+
+func starField(tick, w int) string {
+	src := []string{
+		".  *    .  *   .",
+		"  .   *    .  * ",
+		"*    .  *     . ",
+		" .  *     .  *  ",
+	}
+	return tile(src[tick%len(src)], w)
+}
+
+func bamboo(tick, w int) string {
+	src := []string{
+		"|  |/  |  |\\ |",
+		"|/ |  |\\ |  |",
+		"|  |\\ |  |/ |",
+		"|\\ |  |/ |  |",
+	}
+	return tile(src[tick%len(src)], w)
+}
+
+func fallingClouds(tick, w, h int) []dot {
+	var dots []dot
+	shift := tick % (h + 3)
+	for row := 0; row < h; row++ {
+		y := (row + shift) % h
+		x := mod(row*5+tick, w)
+		dots = append(dots, dot{x: x, y: y, ch: '.'})
+		dots = append(dots, dot{x: mod(x+1, w), y: y, ch: '\''})
+		dots = append(dots, dot{x: mod(x+2, w), y: y, ch: '\''})
+		dots = append(dots, dot{x: mod(x+3, w), y: y, ch: '.'})
+		if row%2 == 0 {
+			dots = append(dots, dot{x: mod(x+w/2, w), y: y, ch: '.'})
+			dots = append(dots, dot{x: mod(x+w/2+1, w), y: y, ch: '\''})
+		}
+	}
+	return dots
+}
+
+func fallingGround(tick, w int) string {
+	if tick < FallTicks-3 {
+		return strings.Repeat(" ", w) + "\n" + strings.Repeat(" ", w)
+	}
+	return strings.Repeat(" ", w) + "\n" + tile("~  ~~   ~  ~~  ~", w)
 }
 
 func cloud(tick, w int) []dot {
@@ -135,9 +330,7 @@ func sootDots(mood Mood, tick, w int) []dot {
 		right = 0
 	}
 	ch := '.'
-	if mood == Napping || mood == Winding {
-		ch = '.'
-	} else if tick%8 < 2 {
+	if tick%8 < 2 {
 		ch = '*'
 	}
 	return []dot{
@@ -153,14 +346,21 @@ func sway(tick, w int) string {
 		"~ ~~   ~~  ~  ~",
 		"  ~  ~~  ~ ~~  ~",
 	}
-	src := waves[tick%len(waves)]
+	return tile(waves[tick%len(waves)], w)
+}
+
+func tile(src string, w int) string {
 	var b strings.Builder
 	for utf8Len(b.String()) < w {
 		b.WriteString(src)
 		b.WriteByte(' ')
 	}
 	s := b.String()
-	return string([]rune(s)[:w])
+	rs := []rune(s)
+	if len(rs) < w {
+		return s + strings.Repeat(" ", w-len(rs))
+	}
+	return string(rs[:w])
 }
 
 func paint(w, h int, dots []dot) string {

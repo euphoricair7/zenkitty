@@ -19,7 +19,7 @@ func main() {
 	}
 	if fm, ok := m.(*tui.Model); ok {
 		bye := lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#8B5E5A", Dark: "#D4B4AE"}).
+			Foreground(lipgloss.AdaptiveColor{Light: "#B01070", Dark: "#FF5EC8"}).
 			Italic(true).
 			Render(fm.Goodbye())
 		fmt.Println()
